@@ -48,6 +48,22 @@ def test_person_is_anonymized(firewall, text, name):
     assert "[PERSON_" in result.sanitized_text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Regards, Priya Patel",
+        "The patient Priya Patel has diabetes.",
+        "Jane Smith v. Acme Corp was settled.",
+        "Carlos Mendoza v. Acme Corp was settled.",
+    ],
+)
+def test_no_part_of_a_name_is_left(firewall, text):
+    result = firewall.anonymize(text=text, context=_ctx(text))
+    for part in ("Priya", "Patel", "Jane", "Smith", "Carlos", "Mendoza"):
+        assert part not in result.sanitized_text
+    assert firewall.rehydrate(text=result.sanitized_text, context=_ctx(text)) == text
+
+
 def test_command_phrase_is_still_filtered(firewall):
     """The false-positive filter must keep working for its intended case."""
     text = "Compare Ana Garcia with the baseline"

@@ -38,6 +38,19 @@ GLOBAL_IP_V6 = EntityPattern(
     description="IPv6 addresses",
 )
 
+# Shortened with "::". The first group needs 3-4 characters, as in any public or
+# private address, so that code such as "x[1::2]" does not match.
+GLOBAL_IP_V6_SHORT = EntityPattern(
+    entity_type=ET.IP_ADDRESS,
+    locale="GLOBAL",
+    pattern=re.compile(
+        r"(?<![\w:.])(?=[a-fA-F:]*\d)[0-9a-fA-F]{3,4}(?::[0-9a-fA-F]{1,4}){0,6}::"
+        r"(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6})?(?![\w:])"
+    ),
+    confidence=0.95,
+    description="IPv6 addresses shortened with ::",
+)
+
 
 # =============================================================================
 # CREDIT CARD
@@ -62,7 +75,9 @@ def luhn_check(value: str) -> bool:
 GLOBAL_CREDIT_CARD = EntityPattern(
     entity_type=ET.CREDIT_CARD,
     locale="GLOBAL",
-    pattern=re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b"),
+    pattern=re.compile(
+        r"\b(?:(?:\d{4}[-\s]?){3}\d{4}|3[47]\d{2}[-\s]?\d{6}[-\s]?\d{5})\b"
+    ),
     confidence=0.8,
     # In every supported language: next to one of these words, a number that fails
     # the checksum is still masked, because it may be a mistyped card.
@@ -71,8 +86,61 @@ GLOBAL_CREDIT_CARD = EntityPattern(
         "tarjeta", "crédito", "credito", "carte", "crédit", "carta", "cartão", "cartao",
         "karte", "kaart",
     ),
-    description="Credit card numbers (16 digits, Luhn validated)",
+    description="Credit card numbers (16 digits, or 15 for American Express, Luhn validated)",
     validator=luhn_check,
+)
+
+
+# =============================================================================
+# IBAN
+# =============================================================================
+
+# Total length -> countries (SWIFT IBAN registry).
+_IBAN_COUNTRIES = {
+    15: "NO",
+    16: "BE",
+    18: "DK FI FK FO GL NL SD",
+    19: "MK SI",
+    20: "AT BA EE KZ LT LU MN XK",
+    21: "CH HR LI LV",
+    22: "BG BH CR DE GB GE IE ME RS VA",
+    23: "AE GI IL IQ OM SO TL",
+    24: "AD CZ ES MD PK RO SA SE SK TN VG",
+    25: "LY PT ST",
+    26: "IS TR",
+    27: "BI DJ FR GR IT MC MR SM",
+    28: "AL AZ BY CY DO GT HU LB NI PL SV",
+    29: "BR EG PS QA UA",
+    30: "JO KW MU",
+    31: "MT SC",
+    32: "LC",
+    33: "RU",
+}
+
+
+def iban_check(value: str) -> bool:
+    """Return True if ``value`` satisfies the ISO 7064 mod-97 checksum."""
+    compact = re.sub(r"[^A-Za-z0-9]", "", value).upper()
+    return int("".join(str(int(ch, 36)) for ch in compact[4:] + compact[:4]) or "0") % 97 == 1
+
+
+# The locales have an IBAN pattern for their own country; this one finds the rest.
+# "(?-i:" keeps it case-sensitive in Presidio, which ignores case by default.
+GLOBAL_IBAN = EntityPattern(
+    entity_type=ET.IBAN,
+    locale="GLOBAL",
+    pattern=re.compile(
+        r"\b(?-i:"
+        + "|".join(
+            rf"(?:{countries.replace(' ', '|')})\d{{2}}(?:[ -]?[A-Z0-9]){{{length - 4}}}"
+            for length, countries in _IBAN_COUNTRIES.items()
+        )
+        + r")\b"
+    ),
+    confidence=0.9,
+    context_words=("iban",),
+    description="IBAN of any country (checksum validated)",
+    validator=iban_check,
 )
 
 
@@ -122,6 +190,15 @@ GLOBAL_GITHUB_TOKEN = EntityPattern(
     pattern=re.compile(r"\bgh[psorhtu]_[A-Za-z0-9]{36,}\b"),
     confidence=0.99,
     description="GitHub personal/fine-grained access token",
+)
+
+# OpenAI, Anthropic and compatible providers (sk-..., sk-proj-..., sk-ant-...)
+GLOBAL_LLM_API_KEY = EntityPattern(
+    entity_type=ET.SECRET,
+    locale="GLOBAL",
+    pattern=re.compile(r"(?<![\w-])sk-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}"),
+    confidence=0.99,
+    description="API keys of LLM providers (sk-…)",
 )
 
 # AWS Access Key ID — always AKIA prefix followed by 16 uppercase alphanumeric chars
@@ -182,11 +259,14 @@ GLOBAL_PATTERNS = [
     GLOBAL_EMAIL,
     GLOBAL_IP_V4,
     GLOBAL_IP_V6,
+    GLOBAL_IP_V6_SHORT,
     GLOBAL_CREDIT_CARD,
+    GLOBAL_IBAN,
     GLOBAL_URL,
     GLOBAL_MAC_ADDRESS,
     GLOBAL_JWT,
     GLOBAL_GITHUB_TOKEN,
+    GLOBAL_LLM_API_KEY,
     GLOBAL_AWS_ACCESS_KEY,
     GLOBAL_DOI,
     GLOBAL_PMID,

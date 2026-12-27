@@ -394,73 +394,116 @@ class AnonymizationEngine:
         length = parameters.get("length", 16)
         return f"[{entity.entity_type}_HASH_{hash_hex[:length]}]"
     
+_TOKEN_RE = re.compile(r"\[(.+)_(\d+)\]")
+# A token as a model may write it back: "[email_001]", "[ EMAIL_001 ]", "[EMAIL_1]"
+# or, escaped for Markdown, "\\[EMAIL\\_001\\]".
+_WRITTEN_TOKEN_RE = re.compile(r"\\?\[ ?([^\[\]\n]{1,120}?) ?\\?\]")
+_OPEN_TOKEN_RE = re.compile(r"\\?\[ ?([^\[\]\n]*)\Z")
+
+
+class _Rehydrator:
+    """Replaces the tokens of a mapping in one pass over the text."""
+
+    def __init__(self, mapping: dict[str, str]) -> None:
+        self._mapping = mapping
+        self._numbered: dict[tuple[str, int], str] = {}
+        # Keys of a caller's own mapping may have any form: they must match exactly.
+        other: list[str] = []
+        for token, original in mapping.items():
+            match = _TOKEN_RE.fullmatch(token)
+            if match:
+                self._numbered[(match.group(1).upper(), int(match.group(2)))] = original
+            elif token:
+                other.append(token)
+        self._types = {entity_type + "_" for entity_type, _ in self._numbered}
+        self._other = sorted(other, key=len, reverse=True)
+        self._other_re = re.compile("|".join(map(re.escape, self._other))) if other else None
+
+    def replace(self, text: str) -> str:
+        parts: list[str] = []
+        end = 0
+        for match in _WRITTEN_TOKEN_RE.finditer(text):
+            original = self._original(match)
+            if original is not None:
+                parts += [self._replace_other(text[end:match.start()]), original]
+                end = match.end()
+        return "".join(parts) + self._replace_other(text[end:])
+
+    def _original(self, match: re.Match[str]) -> str | None:
+        exact = self._mapping.get(match.group(0))
+        if exact is not None:
+            return exact
+        entity_type, _, number = match.group(1).replace("\\", "").rpartition("_")
+        if not (number.isascii() and number.isdigit()):
+            return None
+        return self._numbered.get((entity_type.upper(), int(number)))
+
+    def _replace_other(self, text: str) -> str:
+        if self._other_re is None:
+            return text
+        return self._other_re.sub(lambda match: self._mapping[match.group(0)], text)
+
+    def settled(self, text: str) -> int:
+        """Length of the start of ``text`` that later chunks cannot change."""
+        cut = len(text)
+        match = _OPEN_TOKEN_RE.search(text)
+        if match and self._may_become_token(match.group(1)):
+            cut = match.start()
+        elif text.endswith("\\"):
+            cut -= 1  # It may escape the bracket of the next token.
+        if self._other_re is not None:
+            for start in range(max(0, len(text) - len(self._other[0]) + 1), cut):
+                tail = text[start:]
+                if any(len(key) > len(tail) and key.startswith(tail) for key in self._other):
+                    cut = start
+                    break
+            for match in self._other_re.finditer(text):
+                if match.start() < cut < match.end():
+                    cut = match.start()
+        return cut
+
+    def _may_become_token(self, body: str) -> bool:
+        written = body.replace("\\", "").rstrip(" ").upper()
+        return any(
+            entity_type.startswith(written)
+            or (
+                written.startswith(entity_type)
+                and re.fullmatch(r"\d{1,12}", written[len(entity_type):]) is not None
+            )
+            for entity_type in self._types
+        )
+
+
 def rehydrate_text(text: str, mapping: dict[str, str]) -> str:
     """Restore original entities from anonymized text.
-    
+
+    Accepts the small changes that models make to a token: case, zero padding,
+    spaces inside the brackets and Markdown escapes.
+
     Args:
-        text: Anonymized text (with tokens like PERSON_1)
+        text: Anonymized text (with tokens like [PERSON_001])
         mapping: Map of token → original value
-    
+
     Returns:
         Text with original values restored
     """
-    rehydrated = text
-    for token, original in sorted(mapping.items(), key=lambda x: len(x[0]), reverse=True):
-        rehydrated = rehydrated.replace(token, original)
-    
-    return rehydrated
+    return _Rehydrator(mapping).replace(text)
 
 
 def rehydrate_stream(chunks: Iterable[str], mapping: dict[str, str]) -> Iterator[str]:
     """Restore original entities from streamed anonymized chunks.
 
-    Emits incrementally while preserving correctness when tokens are split
-    across chunk boundaries.
-
-    Strategy:
-    - Scan the rolling buffer left-to-right for exact token matches.
-    - If remaining suffix could be a token prefix, wait for next chunk.
-    - Emit only confirmed text/token replacements immediately.
-    - Flush remaining tail at the end.
+    Emits text as soon as it cannot be part of a token split between chunks.
+    The result is the same as ``rehydrate_text`` on the whole text.
     """
-    if not mapping:
-        for chunk in chunks:
-            yield str(chunk)
-        return
-
-    tokens = sorted(mapping.keys(), key=len, reverse=True)
+    rehydrator = _Rehydrator(mapping)
     buffer = ""
-
     for chunk in chunks:
         buffer += str(chunk)
-
-        emitted: list[str] = []
-        idx = 0
-
-        while idx < len(buffer):
-            token_match: str | None = None
-            for token in tokens:
-                if buffer.startswith(token, idx):
-                    token_match = token
-                    break
-
-            if token_match is not None:
-                emitted.append(mapping[token_match])
-                idx += len(token_match)
-                continue
-
-            remaining = buffer[idx:]
-            if any(token.startswith(remaining) for token in tokens):
-                # Wait for more chunks to complete potential token match.
-                break
-
-            emitted.append(buffer[idx])
-            idx += 1
-
-        if emitted:
-            yield "".join(emitted)
-
-        buffer = buffer[idx:]
+        cut = rehydrator.settled(buffer)
+        if cut:
+            yield rehydrator.replace(buffer[:cut])
+            buffer = buffer[cut:]
 
     if buffer:
-        yield rehydrate_text(buffer, mapping)
+        yield rehydrator.replace(buffer)

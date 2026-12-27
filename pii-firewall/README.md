@@ -460,7 +460,7 @@ Access the API at http://127.0.0.1:8080/docs
 ### API Example
 
 ```bash
-curl -X POST "http://localhost:8000/api/run" \
+curl -X POST "http://localhost:8080/api/run" \
   -H "Content-Type: application/json" \
   -d '{
     "text": "Ana García, 43 años, hipertensión",
@@ -500,7 +500,7 @@ Access at http://127.0.0.1:3010
 |---|---|---|---|
 | `regex` | *(none)* | Structured IDs, emails, phones | < 1 ms |
 | `presidio` | `[presidio,langdetect]` | Named entities — best speed/accuracy balance | 50–200 ms |
-| `hybrid` | `[presidio,langdetect]` | Regex + Presidio for max coverage | 50–250 ms |
+| `hybrid` | `[presidio,langdetect,transformers]` | Regex + Presidio + transformers for max coverage | 150–700 ms |
 | `gliner` | `[gliner]` | Zero-shot NER, no fine-tuning needed | 100–400 ms |
 | `transformers` | `[transformers]` | Biomedical NER (d4data, BC5CDR) | 100–500 ms |
 | `opf` | `[opf]` | Token-level classifier, language-agnostic | 50–200 ms |
