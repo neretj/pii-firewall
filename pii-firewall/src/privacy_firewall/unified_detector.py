@@ -382,6 +382,8 @@ class UnifiedDetectionEngine:
                     window = text_lower[window_start:window_end]
                     if any(cw.lower() in window for cw in pattern.context_words):
                         confidence = min(1.0, confidence + 0.25)
+                if pattern.validator is not None and not pattern.validator(matched_text):
+                    confidence = max(0.0, confidence - 0.20)
 
                 entities.append(Entity(
                     text=matched_text,
