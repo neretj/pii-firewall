@@ -903,6 +903,25 @@ class UnifiedDetectionEngine:
                         break
                     continue
 
+                # Two names that overlap in part ("Jane Smith" / "Smith v. Acme"):
+                # dropping one would leave its other half in the text.
+                if (
+                    entity.entity_type == existing.entity_type == "PERSON"
+                    and existing.start < entity.start
+                    and existing.end < entity.end
+                ):
+                    best = max(entity, existing, key=lambda e: e.confidence)
+                    entity = Entity(
+                        text=existing.text + entity.text[existing.end - entity.start:],
+                        entity_type="PERSON",
+                        start=existing.start,
+                        end=entity.end,
+                        confidence=best.confidence,
+                        source=best.source,
+                    )
+                    remove_existing.append(i)
+                    continue
+
                 # Partial overlap - use specificity hierarchy to decide
                 entity_spec = self._get_entity_specificity(entity.entity_type)
                 existing_spec = self._get_entity_specificity(existing.entity_type)

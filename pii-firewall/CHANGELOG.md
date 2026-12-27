@@ -3,6 +3,23 @@
 All notable changes to PII Firewall are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.9] - 2026-12-27
+
+### Detection
+
+- Regex detection finds IBANs of any country in every language, American Express
+  cards, IPv6 addresses shortened with `::`, and `sk-` API keys (OpenAI, Anthropic).
+
+- With Presidio, a surname is no longer left in the text after a detected name
+  (`Priya Patel` became `[PERSON_001] Patel`), nor the first name when two
+  detections overlap (`Jane Smith v. Acme Corp`).
+
+### Rehydration
+
+- Values are restored when the model changes the case of a token, its zero
+  padding or its spacing, or escapes it for Markdown (`[EMAIL\_001]`).
+- Text inside a restored value is never replaced again.
+
 ## [0.3.8] - 2026-12-27
 
 ### Security

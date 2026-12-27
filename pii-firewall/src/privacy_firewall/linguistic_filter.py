@@ -66,6 +66,10 @@ class SpaCyNLPEngine:
             raise ValueError("SpaCyNLPEngine requires a loaded spaCy model")
 
     @staticmethod
+    def _is_capitalized(token: Any) -> bool:
+        return token.text[:1].isupper()
+
+    @staticmethod
     def _is_abbrev_like(token_text: str) -> bool:
         """Return True for short honorific-style abbreviations like 'Dr.' or 'Dra.'."""
         raw = token_text.strip()
@@ -260,7 +264,11 @@ class SpaCyNLPEngine:
         
         # Trim from end
         end_idx = len(tokens) - 1
-        while end_idx >= start_idx and tokens[end_idx].pos_ in TRIM_POS:
+        while (
+            end_idx >= start_idx
+            and tokens[end_idx].pos_ in TRIM_POS
+            and not self._is_capitalized(tokens[end_idx])
+        ):
             end_idx -= 1
         
         # Nothing left after trimming
@@ -276,6 +284,12 @@ class SpaCyNLPEngine:
         if proper_noun_positions:
             first_prop = proper_noun_positions[0]
             last_prop = proper_noun_positions[-1]
+
+            # A capitalized word after the core is a surname that the tagger does
+            # not know ("Priya Patel" -> "Patel" as NOUN). Trimming it would leave
+            # part of the name in the text.
+            while last_prop + 1 < len(window) and self._is_capitalized(window[last_prop + 1]):
+                last_prop += 1
 
             # Some language models tag first names as NOUN instead of PROPN
             # (e.g., "Marie Dupont" in certain French parses). Keep one leading
