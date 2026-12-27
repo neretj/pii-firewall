@@ -23,19 +23,37 @@ python -m venv .venv
 source .venv/bin/activate        # Linux/macOS
 .\.venv\Scripts\Activate.ps1     # Windows PowerShell
 
-pip install -e ".[presidio,langdetect,gliner,transformers,dev]"
+python -m pip install -e ".[dev,presidio,langdetect,web]"
 python -m spacy download en_core_web_sm
+```
+
+The `web` extra is needed even when working only on the Python package because
+the integration tests use FastAPI's `TestClient`. The install above matches the
+Python CI environment and does not require downloading large transformer models.
+
+Install additional extras and language models only when you need them:
+
+```bash
+# Optional ML backends (may download large models)
+python -m pip install -e ".[gliner,transformers]"
+
+# Optional Spanish NER model
 python -m spacy download es_core_news_sm
 ```
 
 ## Running tests
 
-```bash
-# Test suite (some cases require optional model downloads)
-pytest tests_integration/
+From `pii-firewall/pii-firewall` with your virtual environment active:
 
-# Smoke test
+```bash
+# Quick check: the package imports successfully
 python -c "from privacy_firewall import create_firewall; print('ok')"
+
+# Match Python CI (exclude slow ML-model tests)
+python -m pytest tests_integration/ -m "not slow" -p no:cacheprovider
+
+# Full suite (some cases require optional model downloads)
+python -m pytest tests_integration/
 ```
 
 ---

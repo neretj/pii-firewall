@@ -24,9 +24,16 @@ Standard redaction breaks context — replacing `"John"` with `[REDACTED]` means
 
 ## Try it in 30 seconds (no ML models needed)
 
+Use Python 3.10 or later. If you have multiple Python installations, run the install
+and examples with the same interpreter (a virtual environment is recommended).
+
 ```bash
-pip install pii-firewall
+python --version
+python -m pip install pii-firewall
 ```
+
+If you are working from a Git checkout instead of the published package, follow
+[the development setup](CONTRIBUTING.md#development-setup).
 
 ```python
 from privacy_firewall import create_firewall
@@ -70,7 +77,7 @@ print(result.final_text)      # Processed: Patient jane@example.com, SSN 123-45-
 ## Quick start with real detection (Presidio)
 
 ```bash
-pip install "pii-firewall[presidio,langdetect]"
+python -m pip install "pii-firewall[presidio,langdetect]"
 python -m spacy download en_core_web_sm
 ```
 
