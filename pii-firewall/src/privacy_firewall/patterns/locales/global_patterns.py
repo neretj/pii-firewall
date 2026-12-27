@@ -43,13 +43,36 @@ GLOBAL_IP_V6 = EntityPattern(
 # CREDIT CARD
 # =============================================================================
 
+
+def luhn_check(value: str) -> bool:
+    """Return True if the digits in ``value`` satisfy the Luhn mod-10 checksum."""
+    digits = [int(ch) for ch in value if ch.isdigit()]
+    if len(digits) < 2:
+        return False
+    total = 0
+    for idx, digit in enumerate(reversed(digits)):
+        if idx % 2 == 1:
+            doubled = digit * 2
+            total += doubled - 9 if doubled > 9 else doubled
+        else:
+            total += digit
+    return total % 10 == 0
+
+
 GLOBAL_CREDIT_CARD = EntityPattern(
     entity_type=ET.CREDIT_CARD,
     locale="GLOBAL",
     pattern=re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b"),
     confidence=0.8,
-    context_words=("card", "credit", "visa", "mastercard", "amex", "discover"),
-    description="Credit card numbers (16 digits, Luhn validation recommended)",
+    # In every supported language: next to one of these words, a number that fails
+    # the checksum is still masked, because it may be a mistyped card.
+    context_words=(
+        "card", "credit", "visa", "mastercard", "amex", "discover",
+        "tarjeta", "crédito", "credito", "carte", "crédit", "carta", "cartão", "cartao",
+        "karte", "kaart",
+    ),
+    description="Credit card numbers (16 digits, Luhn validated)",
+    validator=luhn_check,
 )
 
 

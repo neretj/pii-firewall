@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import heapq
 import re
 import threading
+import time
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -173,6 +175,10 @@ def _similarity_score(a: str, b: str) -> float:
     return max(lev_similarity, abbrev_score, initial_score)
 
 
+_Conversation = tuple[str, str, str]  # tenant, case, thread
+_Entry = tuple[tuple[str, str, str], str]  # memory key, token
+
+
 @dataclass
 class ContextualEntityResolver:
     """Advanced entity resolver with fuzzy matching and abbreviation support.
@@ -190,9 +196,16 @@ class ContextualEntityResolver:
     # Next number per key. Kept apart from ``memory`` so that a number is never
     # reused after ``forget`` removes an entry.
     _next_index: dict[tuple[str, str, str], int] = field(default_factory=dict, init=False, repr=False)
-    # (tenant, case, thread) -> entries created or matched there, for ``forget``.
-    _origins: dict[tuple[str, str, str], set[tuple[tuple[str, str, str], str]]] = field(
+    # entry -> conversation -> (expiry, longest form seen there). ``memory`` keeps
+    # the longest form among the conversations that still use the entry.
+    _uses: dict[_Entry, dict[_Conversation, tuple[float | None, str]]] = field(
         default_factory=dict, init=False, repr=False
+    )
+    # conversation -> its entries, for ``forget``.
+    _origins: dict[_Conversation, set[_Entry]] = field(default_factory=dict, init=False, repr=False)
+    # Heap of (expiry, entry, conversation), one item per use that expires.
+    _expiring: list[tuple[float, _Entry, _Conversation]] = field(
+        default_factory=list, init=False, repr=False
     )
     _lock: Any = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
 
@@ -229,7 +242,7 @@ class ContextualEntityResolver:
 
     def seed(
         self,
-        rows: Iterable[tuple[str, str, str, str]],
+        rows: Iterable[tuple[str, str, str, str, float | None]],
         *,
         tenant_id: str,
         case_id: str,
@@ -237,7 +250,7 @@ class ContextualEntityResolver:
         entity_type: str,
         token_scope: str,
     ) -> None:
-        """Load ``(case_id, thread_id, token, original)`` rows of a persistent vault.
+        """Load ``(case_id, thread_id, token, original, expires_at)`` rows of a vault.
 
         Without this, a new process would number tokens from 001 again and
         overwrite the mappings that conversations already stored.
@@ -246,18 +259,73 @@ class ContextualEntityResolver:
         with self._lock:
             if key in self.memory:
                 return
-            known = self.memory[key] = {}
+            self.memory[key] = {}
             highest = 0
-            for row_case, row_thread, token, original in rows:
+            for row_case, row_thread, token, original, expires_at in rows:
                 match = _TOKEN_RE.fullmatch(token)
                 if match is None or match.group(1) != entity_type:
                     continue
                 highest = max(highest, int(match.group(2)))
                 canonical = self._canonical(entity_type, original)
-                if len(canonical) > len(known.get(token, "")):
-                    known[token] = canonical
-                self._origins.setdefault((tenant_id, row_case, row_thread), set()).add((key, token))
+                self._remember((key, token), (tenant_id, row_case, row_thread), canonical, expires_at)
             self._next_index[key] = highest + 1
+
+    def _remember(
+        self, entry: _Entry, conversation: _Conversation, canonical: str, expires_at: float | None
+    ) -> None:
+        """Record that a conversation uses an entry until ``expires_at`` (None: always)."""
+        key, token = entry
+        uses = self._uses.setdefault(entry, {})
+        previous = uses.get(conversation)
+        # Remember the fullest form: once "Ana" is known to be "Ana Garcia", a
+        # later "Ana Lopez" must not match her token.
+        if previous is not None and len(previous[1]) > len(canonical):
+            canonical = previous[1]
+        uses[conversation] = (expires_at, canonical)
+        self._origins.setdefault(conversation, set()).add(entry)
+        known = self.memory.setdefault(key, {})
+        if len(canonical) > len(known.get(token, "")):
+            known[token] = canonical
+        # A later expiry reuses the item in the heap: see ``purge_expired``.
+        if expires_at is not None and (
+            previous is None or previous[0] is None or expires_at < previous[0]
+        ):
+            heapq.heappush(self._expiring, (expires_at, entry, conversation))
+
+    def purge_expired(self) -> int:
+        """Erase the values whose mappings have expired. Returns the number erased.
+
+        Token numbers are not reused.
+        """
+        with self._lock:
+            now = time.time()
+            removed = 0
+            while self._expiring and self._expiring[0][0] <= now:
+                _, entry, conversation = heapq.heappop(self._expiring)
+                uses = self._uses.get(entry, {})
+                if conversation not in uses:
+                    continue
+                expires_at = uses[conversation][0]
+                if expires_at is None:
+                    continue
+                if expires_at > now:
+                    heapq.heappush(self._expiring, (expires_at, entry, conversation))
+                    continue
+
+                del uses[conversation]
+                entries = self._origins[conversation]
+                entries.discard(entry)
+                if not entries:
+                    del self._origins[conversation]
+                key, token = entry
+                if uses:
+                    if token in self.memory[key]:
+                        self.memory[key][token] = max((form for _, form in uses.values()), key=len)
+                else:
+                    del self._uses[entry]
+                    if self.memory[key].pop(token, None) is not None:
+                        removed += 1
+            return removed
 
     def forget(self, *, tenant_id: str, case_id: str, thread_id: str) -> int:
         """Erase the values seen in a conversation. Returns the number erased.
@@ -267,7 +335,14 @@ class ContextualEntityResolver:
         """
         with self._lock:
             removed = 0
-            for key, token in self._origins.pop((tenant_id, case_id, thread_id), set()):
+            for entry in self._origins.pop((tenant_id, case_id, thread_id), set()):
+                key, token = entry
+                for conversation in self._uses.pop(entry, {}):
+                    entries = self._origins.get(conversation)
+                    if entries is not None:
+                        entries.discard(entry)
+                        if not entries:
+                            del self._origins[conversation]
                 if self.memory.get(key, {}).pop(token, None) is not None:
                     removed += 1
             return removed
@@ -282,6 +357,7 @@ class ContextualEntityResolver:
         value: str,
         token_scope: str = "tenant",
         thread_tokens: Mapping[str, str] | None = None,
+        ttl_seconds: int | None = None,
     ) -> str:
         """Resolve an entity value to its canonical token.
 
@@ -291,34 +367,43 @@ class ContextualEntityResolver:
         ``thread_tokens`` is what the vault holds for this conversation. Another
         process may have written it, so it wins over this resolver's memory: a
         token stored there with a different value is never returned.
+
+        The value is erased from memory ``ttl_seconds`` after its last use, like
+        its mapping in the vault. Without a TTL it stays until ``forget``.
         """
         key = self._key(tenant_id, case_id, thread_id, entity_type, token_scope)
         canonical = self._canonical(entity_type, value)
 
         with self._lock:
+            self.purge_expired()
             known = self.memory.setdefault(key, {})
-            taken = self._merge_thread_tokens(key, known, thread_tokens or {})
-            token = self._find(entity_type, canonical, {**known, **taken})
+            stored = self._unknown_thread_tokens(key, known, thread_tokens or {})
+            token = self._find(entity_type, canonical, {**known, **stored})
             if token is None:
                 # Use square brackets because LLM outputs and report templates
                 # tend to preserve this delimiter more consistently than angle brackets.
                 index = self._next_index.get(key, len(known) + 1)
                 self._next_index[key] = index + 1
                 token = f"[{entity_type}_{index:03d}]"
-                known[token] = canonical
-            elif token not in taken and len(canonical) > len(known[token]):
-                # Remember the fullest form: once "Ana" is known to be "Ana
-                # Garcia", a later "Ana Lopez" must not match her token.
-                known[token] = canonical
-            self._origins.setdefault((tenant_id, case_id, thread_id), set()).add((key, token))
+            elif token in stored:
+                if token in known:
+                    # The vault wins, but only here: other conversations keep
+                    # the value this resolver gave to the token.
+                    return token
+                canonical = max(canonical, stored[token], key=len)
+            expires_at = int(time.time()) + ttl_seconds if ttl_seconds and ttl_seconds > 0 else None
+            self._remember((key, token), (tenant_id, case_id, thread_id), canonical, expires_at)
             return token
 
-    def _merge_thread_tokens(
+    def _unknown_thread_tokens(
         self, key: tuple[str, str, str], known: dict[str, str], thread_tokens: Mapping[str, str]
     ) -> dict[str, str]:
-        """Learn the tokens of a conversation. Returns those that contradict ``known``."""
+        """Tokens of a conversation that ``known`` lacks or has with another value.
+
+        They are not remembered: the vault provides them again in every call.
+        """
         entity_type = key[2]
-        taken: dict[str, str] = {}
+        stored: dict[str, str] = {}
         for token, original in thread_tokens.items():
             match = _TOKEN_RE.fullmatch(token)
             if match is None or match.group(1) != entity_type:
@@ -326,11 +411,12 @@ class ContextualEntityResolver:
             following = int(match.group(2)) + 1
             self._next_index[key] = max(self._next_index.get(key, len(known) + 1), following)
             canonical = self._canonical(entity_type, original)
-            if token not in known:
-                known[token] = canonical
-            elif self._find(entity_type, canonical, {token: known[token]}) is None:
-                taken[token] = canonical
-        return taken
+            if (
+                token not in known
+                or self._find(entity_type, canonical, {token: known[token]}) is None
+            ):
+                stored[token] = canonical
+        return stored
 
     def _find(self, entity_type: str, canonical: str, known: dict[str, str]) -> str | None:
         # Only PERSON is matched fuzzily, so that "John Smith", "J. Smith" and

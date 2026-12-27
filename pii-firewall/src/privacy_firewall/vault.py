@@ -14,7 +14,8 @@ class MappingVaultProtocol(Protocol):
     """Methods every vault needs.
 
     A vault shared by several processes should also provide ``transaction()``, a
-    context manager that excludes other writers, and ``list_tenant_mappings()``.
+    context manager that excludes other writers, ``list_tenant_mappings()`` and
+    ``list_tenant_expirations()``.
     """
 
     def put(self, tenant_id: str, case_id: str, thread_id: str, token: str, original: str, ttl_seconds: int | None = None) -> None:
@@ -71,6 +72,16 @@ class InMemoryMappingVault:
                 if tenant == tenant_id
                 for token, original in list(mapping.items())
             ]
+
+    def list_tenant_expirations(self, tenant_id: str) -> dict[tuple[str, str, str], int]:
+        """Return ``(case_id, thread_id, token) -> unix time`` for mappings that expire."""
+        with self._lock:
+            return {
+                (case_id, thread_id, token): expires_at
+                for (tenant, case_id, thread_id), expiry in self._expiry.items()
+                if tenant == tenant_id
+                for token, expires_at in expiry.items()
+            }
 
     def forget_case(self, tenant_id: str, case_id: str, thread_id: str) -> int:
         with self._lock:
@@ -198,6 +209,19 @@ class SQLiteMappingVault:
                 "SELECT case_id, thread_id, token, original FROM mapping_vault WHERE tenant_id = ?",
                 (tenant_id,),
             ).fetchall()
+
+    def list_tenant_expirations(self, tenant_id: str) -> dict[tuple[str, str, str], int]:
+        """Return ``(case_id, thread_id, token) -> unix time`` for mappings that expire."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT case_id, thread_id, token, expires_at
+                FROM mapping_vault
+                WHERE tenant_id = ? AND expires_at IS NOT NULL
+                """,
+                (tenant_id,),
+            ).fetchall()
+        return {(case_id, thread_id, token): expires for case_id, thread_id, token, expires in rows}
 
     def forget_case(self, tenant_id: str, case_id: str, thread_id: str) -> int:
         with self._connect() as conn:

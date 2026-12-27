@@ -35,7 +35,7 @@ PT_CPF = EntityPattern(
 PT_PHONE = EntityPattern(
     entity_type=ET.PHONE_NUMBER,
     locale="PT",
-    pattern=re.compile(r"\b(?:\+351\s?)?[29]\d{8}\b"),
+    pattern=re.compile(r"(?<![\w+])(?:\+351\s?)?[29]\d{8}\b"),
     confidence=0.9,
     description="Portuguese phone numbers (9 digits)",
 )

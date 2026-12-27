@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar as cal
 import hashlib
 import re
+import time
 from contextlib import nullcontext
 from dataclasses import dataclass
 from collections.abc import Iterable, Iterator
@@ -69,6 +70,7 @@ class AnonymizationEngine:
         Returns:
             AnonymizationResult
         """
+        self.resolver.purge_expired()
         stores_tokens = any(
             disposition is not None and disposition.action == DispositionAction.PSEUDONYMIZE
             for disposition in (self.profile.get_disposition(e.entity_type) for e in entities)
@@ -181,7 +183,8 @@ class AnonymizationEngine:
         ``token_scope`` field — not by the action name.  All cross-session /
         cross-thread consistency decisions belong to the caller via context.
         """
-        self._seed_resolver(entity.entity_type, context)
+        ttl = parameters.get("ttl_seconds", self.default_ttl_seconds)
+        self._seed_resolver(entity.entity_type, context, ttl)
         token = self.resolver.resolve_token(
             tenant_id=context["tenant_id"],
             case_id=context["case_id"],
@@ -190,10 +193,10 @@ class AnonymizationEngine:
             value=entity.text,
             token_scope=self.profile.token_scope,
             thread_tokens=thread_tokens,
+            ttl_seconds=ttl,
         )
         thread_tokens[token] = entity.text
 
-        ttl = parameters.get("ttl_seconds", self.default_ttl_seconds)
         self.vault.put(
             context["tenant_id"],
             context["case_id"],
@@ -205,7 +208,7 @@ class AnonymizationEngine:
         
         return token
     
-    def _seed_resolver(self, entity_type: str, context: dict) -> None:
+    def _seed_resolver(self, entity_type: str, context: dict, ttl: int | None) -> None:
         """Load the tokens a persistent vault already holds, once per scope."""
         scope = {
             "tenant_id": context["tenant_id"],
@@ -234,7 +237,18 @@ class AnonymizationEngine:
                 (context["case_id"], context["thread_id"], token, original)
                 for token, original in mapping.items()
             ]
-        self.resolver.seed(rows, **scope)
+
+        list_expirations = getattr(self.vault, "list_tenant_expirations", None)
+        if callable(list_expirations):
+            expirations = list_expirations(context["tenant_id"])
+            default = None
+        else:
+            # Unknown expiry: do not keep the value longer than a new one.
+            expirations = {}
+            default = int(time.time()) + ttl if ttl and ttl > 0 else None
+        self.resolver.seed(
+            [(*row, expirations.get(row[:3], default)) for row in map(tuple, rows)], **scope
+        )
 
     def _generalize(self, entity: Entity, context: dict, parameters: dict) -> str:
         """Replace entity with a coarsened/generalized representation.

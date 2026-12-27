@@ -242,6 +242,7 @@ class PrivacyFirewall:
 
     def rehydrate(self, *, text: str, context: dict, mapping: dict[str, str] | None = None) -> str:
         self._validate_context(context)
+        self.resolver.purge_expired()
         active_mapping = mapping
         if active_mapping is None:
             active_mapping = self.vault.get_case_mapping(
@@ -253,6 +254,7 @@ class PrivacyFirewall:
 
     def get_mapping(self, *, context: dict) -> dict[str, str]:
         self._validate_context(context)
+        self.resolver.purge_expired()
         return self.vault.get_case_mapping(
             context["tenant_id"],
             context["case_id"],

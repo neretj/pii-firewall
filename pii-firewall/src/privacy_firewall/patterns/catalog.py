@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Callable, Protocol
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,7 @@ class EntityPattern:
     confidence: float = 1.0
     context_words: tuple[str, ...] = field(default_factory=tuple)
     description: str = ""
+    validator: Callable[[str], bool] | None = None
     
     def match(self, text: str) -> list[tuple[str, int, int]]:
         """Find all matches in text. Returns list of (matched_text, start, end)."""

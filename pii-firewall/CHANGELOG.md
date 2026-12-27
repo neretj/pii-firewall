@@ -3,12 +3,22 @@
 All notable changes to PII Firewall are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.8] - 2026-12-27
 
 ### Security
 
 - Several processes can share a `SQLiteMappingVault`. They could assign the same
   token to two values and restore the wrong one. ([#11])
+- Values are erased from the resolver's memory when their mapping expires, and
+  not only from the vault. ([#12])
+
+### Detection
+
+- US, Portuguese and German phone numbers include the country prefix.
+  Thanks to @elmehdibajji45-lang. ([#13])
+- Regex detection checks card numbers with the Luhn checksum, so references with
+  16 digits are not masked. Next to a word such as "card" or "tarjeta" they still
+  are, in case the number is mistyped. Thanks to @elmehdibajji45-lang. ([#14])
 
 ### Playground
 
@@ -17,6 +27,9 @@ All notable changes to PII Firewall are documented here. The project follows
 - `PII_FIREWALL_API_KEY` is sent to the backend. ([#16])
 
 [#11]: https://github.com/neretj/pii-firewall/issues/11
+[#12]: https://github.com/neretj/pii-firewall/issues/12
+[#13]: https://github.com/neretj/pii-firewall/issues/13
+[#14]: https://github.com/neretj/pii-firewall/issues/14
 [#15]: https://github.com/neretj/pii-firewall/issues/15
 [#16]: https://github.com/neretj/pii-firewall/issues/16
 
