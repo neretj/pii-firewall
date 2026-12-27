@@ -35,7 +35,7 @@ DE_TAX_ID_PREFIXED = EntityPattern(
 DE_PHONE = EntityPattern(
     entity_type=ET.PHONE_NUMBER,
     locale="DE",
-    pattern=re.compile(r"\b(?:\+49\s?)?(?:\(0\)\s?)?\d{2,5}[-\s]?\d{3,10}\b"),
+    pattern=re.compile(r"(?<![\w+])(?:\+49\s?)?(?:\(0\)\s?)?\d{2,5}[-\s]?\d{3,10}\b"),
     confidence=0.8,
     description="German phone numbers",
 )
