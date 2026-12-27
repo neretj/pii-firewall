@@ -3,7 +3,7 @@
 All notable changes to PII Firewall are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.9] - 2026-12-27
 
 ### Detection
 

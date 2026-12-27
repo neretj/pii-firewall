@@ -500,7 +500,7 @@ Access at http://127.0.0.1:3010
 |---|---|---|---|
 | `regex` | *(none)* | Structured IDs, emails, phones | < 1 ms |
 | `presidio` | `[presidio,langdetect]` | Named entities — best speed/accuracy balance | 50–200 ms |
-| `hybrid` | `[presidio,langdetect,transformers]` | Regex + Presidio + transformers for max coverage | 150–700 ms |
+| `hybrid` | `[presidio,langdetect,transformers]` | Regex + Presidio + transformers for max coverage | Presidio + transformers |
 | `gliner` | `[gliner]` | Zero-shot NER, no fine-tuning needed | 100–400 ms |
 | `transformers` | `[transformers]` | Biomedical NER (d4data, BC5CDR) | 100–500 ms |
 | `opf` | `[opf]` | Token-level classifier, language-agnostic | 50–200 ms |
