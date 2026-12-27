@@ -64,7 +64,13 @@ GLOBAL_CREDIT_CARD = EntityPattern(
     locale="GLOBAL",
     pattern=re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b"),
     confidence=0.8,
-    context_words=("card", "credit", "visa", "mastercard", "amex", "discover"),
+    # In every supported language: next to one of these words, a number that fails
+    # the checksum is still masked, because it may be a mistyped card.
+    context_words=(
+        "card", "credit", "visa", "mastercard", "amex", "discover",
+        "tarjeta", "crédito", "credito", "carte", "crédit", "carta", "cartão", "cartao",
+        "karte", "kaart",
+    ),
     description="Credit card numbers (16 digits, Luhn validated)",
     validator=luhn_check,
 )

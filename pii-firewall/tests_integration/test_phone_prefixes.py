@@ -11,6 +11,7 @@ CTX = {"tenant_id": "t", "case_id": "c", "thread_id": "th", "actor_id": "a"}
     ("locale", "text", "expected"),
     [
         ("en", "Tel +1 212-555-0147", "Tel [PHONE_NUMBER_001]"),
+        ("en", "Tel +1-212-555-0147", "Tel [PHONE_NUMBER_001]"),
         ("en", "Tel +1 (212) 555-0147", "Tel [PHONE_NUMBER_001]"),
         ("pt", "Tel +351 912345678", "Tel [PHONE_NUMBER_001]"),
         ("de", "Tel +49 30 1234567", "Tel [PHONE_NUMBER_001]"),

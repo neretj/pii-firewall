@@ -50,8 +50,8 @@ jobs:
         run: |
           python -m venv /tmp/base
           /tmp/base/bin/pip install pytest dist/*.whl
-          cp tests_integration/test_base_install.py tests_integration/test_shared_vault.py /tmp/
-          cd /tmp && /tmp/base/bin/python -m pytest test_base_install.py test_shared_vault.py -p no:cacheprovider
+          cp tests_integration/test_base_install.py tests_integration/test_shared_vault.py tests_integration/test_expiry.py /tmp/
+          cd /tmp && /tmp/base/bin/python -m pytest test_base_install.py test_shared_vault.py test_expiry.py -p no:cacheprovider
 
   playground:
     runs-on: ubuntu-latest

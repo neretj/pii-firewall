@@ -35,7 +35,7 @@ US_SSN_NO_DASH = EntityPattern(
 US_PHONE = EntityPattern(
     entity_type=ET.PHONE_NUMBER,
     locale="US",
-    pattern=re.compile(r"(?<![\w+])(?:\+1\s?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b"),
+    pattern=re.compile(r"(?<![\w+])(?:\+1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b"),
     confidence=0.9,
     description="US phone numbers (various formats)",
 )

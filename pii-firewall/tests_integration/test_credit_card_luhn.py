@@ -1,5 +1,7 @@
 """Tests for EntityPattern.validator and Luhn credit card checksum validation."""
 
+import pytest
+
 from privacy_firewall import create_firewall
 from privacy_firewall.patterns.locales.global_patterns import luhn_check
 from privacy_firewall.profiles import get_preset_profile
@@ -37,3 +39,13 @@ def test_mistyped_card_with_context_lowers_confidence_but_is_not_ignored() -> No
 
     res_valid = fw.process(text="Order 4532 0151 1283 0366", context=CTX)
     assert "4532 0151 1283 0366" not in res_valid.sanitized_text
+
+
+@pytest.mark.parametrize(
+    ("language", "word"),
+    [("es", "Tarjeta"), ("fr", "Carte"), ("it", "Carta"), ("pt", "Cartão"), ("de", "Kreditkarte"), ("nl", "Kaart")],
+)
+def test_mistyped_card_is_masked_in_every_language(language: str, word: str) -> None:
+    fw = create_firewall(language=language)
+    result = fw.anonymize(text=f"{word} 1234 5678 9012 3456", context=CTX)
+    assert "1234 5678 9012" not in result.sanitized_text
