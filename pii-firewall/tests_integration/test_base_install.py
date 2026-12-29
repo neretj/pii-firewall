@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from importlib.resources import files
 
 import pytest
 
@@ -24,6 +25,10 @@ def _tokens(*names: str, threshold: float = 0.75) -> list[str]:
 
 
 # ── Base install ───────────────────────────────────────────────────────────
+
+def test_package_includes_py_typed():
+    assert files("privacy_firewall").joinpath("py.typed").is_file()
+
 
 def test_regex_backend_does_not_need_optional_packages(monkeypatch):
     for module in ("langdetect", "spacy", "presidio_analyzer"):
