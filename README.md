@@ -10,6 +10,10 @@
 
 PII Firewall intercepts sensitive data before it reaches OpenAI, Anthropic, or any model provider, then restores it transparently in the response.
 
+![A message goes through PII Firewall: the name, email and SSN become tokens before the model receives them, and the real values return in the reply.](assets/how-it-works.gif)
+
+<sub>Output of version 0.3.9 with the `healthcare` profile and Presidio. The model reply is an example.</sub>
+
 ```
 User text  ──►  [ PII Firewall ]  ──►  Sanitized prompt  ──►  LLM
                       │                                          │
